@@ -42,6 +42,9 @@ header.top{height:60px;display:flex;align-items:center;gap:12px;padding:0 20px;b
 header.top .mark{flex:none;width:26px;height:26px;border-radius:50%;background:radial-gradient(circle at 35% 40%,var(--acc) 0 30%,transparent 31%),radial-gradient(circle at 68% 62%,var(--brand) 0 34%,transparent 35%),var(--tint)}
 header.top b{font:600 19px/1.2 "Source Serif 4",Georgia,serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 header.top select{margin-left:auto;max-width:56vw}
+#theme{margin-left:auto;flex:none;min-height:38px;padding:4px 14px;font-size:15px;border-radius:999px;display:flex;align-items:center;gap:6px}
+@media(max-width:1000px){header.top select+#theme{margin-left:0}}
+@media(max-width:600px){#theme .tl{display:none}}
 .wrap{display:grid;grid-template-columns:280px minmax(0,1fr);height:calc(100% - 60px)}
 #rail{overflow-y:auto;background:var(--soft);border-right:1px solid var(--line);padding:14px 10px}
 #rail a{display:grid;grid-template-columns:28px 1fr;gap:6px;align-items:start;padding:9px 10px;border-radius:8px;text-decoration:none;color:var(--ink);font-size:15.5px;line-height:1.35}
@@ -68,7 +71,8 @@ p,li{max-width:70ch}
 li{margin:.25em 0}
 .lead{font-size:19.5px;color:var(--mute);line-height:1.6}
 .sec-tag{color:var(--acc);font-size:15px;font-weight:700;margin:0 0 .3em}
-.two,.three{display:grid;gap:20px;align-items:start}
+.two,.three{display:grid;gap:20px;align-items:stretch}
+.two>.card,.three>.card{margin:0}
 .two{grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr))}
 .three{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
 .card{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:16px 20px}
@@ -77,9 +81,12 @@ li{margin:.25em 0}
 .key b:first-child{color:var(--acc)}
 .ref{font-size:14.5px;color:var(--mute);margin-top:16px;line-height:1.5}
 .ref::before{content:"Source: ";font-weight:700}
-.flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;margin:16px 0}
-.flow.v{flex-direction:column}
-.box{flex:1 1 130px;background:var(--paper);border:1.5px solid var(--line);border-top:4px solid var(--brand);border-radius:10px;padding:10px 12px;text-align:center;line-height:1.35}
+.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:14px 30px;margin:16px 0}
+.flow.v{grid-template-columns:minmax(0,1fr);row-gap:30px;max-width:520px}
+.box{position:relative;background:var(--paper);border:1.5px solid var(--line);border-top:4px solid var(--brand);border-radius:10px;padding:10px 12px;text-align:center;line-height:1.35;display:flex;flex-direction:column;justify-content:center}
+.flow .box+.box::before{content:"\2192";position:absolute;left:-24px;top:50%;transform:translateY(-50%);color:var(--mute);font-size:20px;line-height:1}
+.flow .box.rs::before{display:none}
+.flow.v .box+.box::before{content:"\2193";left:50%;top:-27px;transform:translateX(-50%)}
 .box small{display:block;color:var(--mute);font-size:14px;margin-top:4px}
 .box.a{border-top-color:var(--acc)}.box.f{background:var(--brand);border-color:var(--brand);color:var(--on)}.box.f small{color:var(--on);opacity:.85}.box.g{border-top-color:var(--teal)}
 .arr{align-self:center;color:var(--mute);font-size:22px}
@@ -162,7 +169,7 @@ svg .ah{fill:var(--brand)}svg .aha{fill:var(--acc)}
 </style>
 </head>
 <body>
-<header class="top"><i class="mark" aria-hidden="true"></i><b>Federated continual learning for medical imaging</b><span id="hdrSec"></span><select id="secSel" aria-label="Choose section"></select></header>
+<header class="top"><i class="mark" aria-hidden="true"></i><b>Federated continual learning for medical imaging</b><span id="hdrSec"></span><select id="secSel" aria-label="Choose section"></select><button id="theme" type="button" aria-label="Switch to dark mode"><span aria-hidden="true">☾</span> <span class="tl">Dark</span></button></header>
 <div class="wrap">
 <nav id="rail" aria-label="Sections"></nav>
 <main>
@@ -183,7 +190,7 @@ window.esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>
 window.flow = (items, cls = '') => `<div class="flow ${cls}">` + items.map(it => {
   const [h, s, k] = Array.isArray(it) ? it : [it];
   return `<div class="box ${k || ''}"><b>${h}</b>${s ? `<small>${s}</small>` : ''}</div>`;
-}).join('<span class="arr" aria-hidden="true"></span>') + '</div>';
+}).join('') + '</div>'; // arrows are drawn by CSS between boxes on the same row
 window.ref = t => `<p class="ref">${t}</p>`;
 window.sim = (name, extra = '') => `<div class="sim" data-sim="${name}" ${extra}></div>`;
 window.tbl = (head, rows) => `<div class="scroll"><table><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
@@ -3923,7 +3930,10 @@ let uid = 0;
 const probe = document.createElement('span'); probe.style.display = 'none'; document.body.appendChild(probe);
 const cv = v => { probe.style.color = `var(${v})`; return getComputedStyle(probe).color; };
 const pal = () => ({ brand: cv('--brand'), acc: cv('--acc'), ink: cv('--ink'), mute: cv('--mute'), line: cv('--line'), bg: cv('--bg'), soft: cv('--soft'), ok: cv('--ok') });
-const CLS = ['#47378c', '#c8365f', '#1f7a72', '#d48a1e', '#4f7fd0', '#9a56b8', '#7d6a4f', '#5f8f3a'];
+const CLS_L = ['#47378c', '#c8365f', '#1f7a72', '#d48a1e', '#4f7fd0', '#9a56b8', '#7d6a4f', '#5f8f3a'];
+const CLS_D = ['#a89af0', '#ff86a6', '#5fcfc2', '#f2b553', '#86aef5', '#cf98ec', '#c4ae8c', '#9fcf6f'];
+// series colours follow the light / dark switch (read at draw time)
+const CLS = new Proxy([], { get: (_, k) => (document.documentElement.dataset.theme === 'dark' ? CLS_D : CLS_L)[k] });
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 function mk(tag, html = '', cls = '') { const e = document.createElement(tag); if (cls) e.className = cls; e.innerHTML = html; return e; }
 function row(parent) { const r = mk('div', '', 'row'); parent.appendChild(r); return r; }
@@ -5752,11 +5762,34 @@ function show(i, slide = 0) {
   rail.querySelectorAll('a').forEach(a => a.classList.toggle('on', +a.dataset.i === cur));
   const on = rail.querySelector('a.on'); if (on) on.scrollIntoView({ block: 'nearest' });
   sel.value = cur; hdr.textContent = '';
-  if (location.hash.slice(1) !== s.id) history.replaceState(null, '', '#' + s.id);
+  try { if (location.hash.slice(1) !== s.id) history.replaceState(null, '', '#' + s.id); } catch (e) {}
   store.set('sec', cur);
   idx = Math.max(0, Math.min(n - 1, slide));
-  requestAnimationFrame(() => { deck.scrollLeft = idx * deck.clientWidth; update(); });
+  requestAnimationFrame(() => { deck.scrollLeft = idx * deck.clientWidth; update(); markRows(); });
 }
+// Hide the arrow on any flow box that starts a new row, so arrows only join boxes side by side.
+function markRows() {
+  deck.querySelectorAll('.flow:not(.v)').forEach(f => {
+    const k = f.querySelectorAll(':scope>.box').length, w = f.clientWidth;
+    if (w) { // balance the rows: 4 boxes that fit 3 across become 2 + 2, not 3 + 1
+      const fit = Math.max(1, Math.floor((w + 30) / (150 + 30))), rows = Math.ceil(k / fit);
+      f.style.gridTemplateColumns = `repeat(${Math.ceil(k / rows)}, minmax(0, 1fr))`;
+    }
+    let top = null;
+    f.querySelectorAll(':scope>.box').forEach(b => { b.classList.toggle('rs', top !== null && b.offsetTop > top + 4); top = b.offsetTop; });
+  });
+}
+// Light / dark switch: remembers the choice, otherwise follows the system setting.
+const themeBtn = $('#theme');
+function setTheme(t, redraw) {
+  document.documentElement.dataset.theme = t;
+  const next = t === 'dark' ? 'light' : 'dark';
+  themeBtn.innerHTML = `<span aria-hidden="true">${next === 'dark' ? '☾' : '☀'}</span> <span class="tl">${next === 'dark' ? 'Dark' : 'Light'}</span>`;
+  themeBtn.setAttribute('aria-label', `Switch to ${next} mode`);
+  if (redraw) show(cur, idx); // simulations read colours when they draw, so rebuild the slides
+}
+setTheme(store.get('theme', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+themeBtn.addEventListener('click', () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; store.set('theme', t); setTheme(t, true); });
 function update() {
   idx = Math.round(deck.scrollLeft / Math.max(1, deck.clientWidth));
   cnt.textContent = `${idx + 1} / ${n}`;
@@ -5781,7 +5814,8 @@ document.addEventListener('keydown', e => {
   if (e.key === 'ArrowRight') { e.preventDefault(); go(idx + 1); }
   if (e.key === 'ArrowLeft') { e.preventDefault(); go(idx - 1); }
 });
-addEventListener('resize', () => { deck.scrollLeft = idx * deck.clientWidth; });
+addEventListener('resize', () => { deck.scrollLeft = idx * deck.clientWidth; markRows(); });
+if (document.fonts) document.fonts.ready.then(markRows);
 addEventListener('hashchange', () => { const i = C.findIndex(s => s.id === location.hash.slice(1)); if (i >= 0 && i !== cur) show(i, store.get('slide:' + C[i].id, 0)); });
 
 function score(root) {

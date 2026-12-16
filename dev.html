@@ -33,6 +33,9 @@ header.top{height:60px;display:flex;align-items:center;gap:12px;padding:0 20px;b
 header.top .mark{flex:none;width:26px;height:26px;border-radius:50%;background:radial-gradient(circle at 35% 40%,var(--acc) 0 30%,transparent 31%),radial-gradient(circle at 68% 62%,var(--brand) 0 34%,transparent 35%),var(--tint)}
 header.top b{font:600 19px/1.2 "Source Serif 4",Georgia,serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 header.top select{margin-left:auto;max-width:56vw}
+#theme{margin-left:auto;flex:none;min-height:38px;padding:4px 14px;font-size:15px;border-radius:999px;display:flex;align-items:center;gap:6px}
+@media(max-width:1000px){header.top select+#theme{margin-left:0}}
+@media(max-width:600px){#theme .tl{display:none}}
 .wrap{display:grid;grid-template-columns:280px minmax(0,1fr);height:calc(100% - 60px)}
 #rail{overflow-y:auto;background:var(--soft);border-right:1px solid var(--line);padding:14px 10px}
 #rail a{display:grid;grid-template-columns:28px 1fr;gap:6px;align-items:start;padding:9px 10px;border-radius:8px;text-decoration:none;color:var(--ink);font-size:15.5px;line-height:1.35}
@@ -59,7 +62,8 @@ p,li{max-width:70ch}
 li{margin:.25em 0}
 .lead{font-size:19.5px;color:var(--mute);line-height:1.6}
 .sec-tag{color:var(--acc);font-size:15px;font-weight:700;margin:0 0 .3em}
-.two,.three{display:grid;gap:20px;align-items:start}
+.two,.three{display:grid;gap:20px;align-items:stretch}
+.two>.card,.three>.card{margin:0}
 .two{grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr))}
 .three{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
 .card{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:16px 20px}
@@ -68,9 +72,12 @@ li{margin:.25em 0}
 .key b:first-child{color:var(--acc)}
 .ref{font-size:14.5px;color:var(--mute);margin-top:16px;line-height:1.5}
 .ref::before{content:"Source: ";font-weight:700}
-.flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;margin:16px 0}
-.flow.v{flex-direction:column}
-.box{flex:1 1 130px;background:var(--paper);border:1.5px solid var(--line);border-top:4px solid var(--brand);border-radius:10px;padding:10px 12px;text-align:center;line-height:1.35}
+.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:14px 30px;margin:16px 0}
+.flow.v{grid-template-columns:minmax(0,1fr);row-gap:30px;max-width:520px}
+.box{position:relative;background:var(--paper);border:1.5px solid var(--line);border-top:4px solid var(--brand);border-radius:10px;padding:10px 12px;text-align:center;line-height:1.35;display:flex;flex-direction:column;justify-content:center}
+.flow .box+.box::before{content:"\2192";position:absolute;left:-24px;top:50%;transform:translateY(-50%);color:var(--mute);font-size:20px;line-height:1}
+.flow .box.rs::before{display:none}
+.flow.v .box+.box::before{content:"\2193";left:50%;top:-27px;transform:translateX(-50%)}
 .box small{display:block;color:var(--mute);font-size:14px;margin-top:4px}
 .box.a{border-top-color:var(--acc)}.box.f{background:var(--brand);border-color:var(--brand);color:var(--on)}.box.f small{color:var(--on);opacity:.85}.box.g{border-top-color:var(--teal)}
 .arr{align-self:center;color:var(--mute);font-size:22px}
@@ -153,7 +160,7 @@ svg .ah{fill:var(--brand)}svg .aha{fill:var(--acc)}
 </style>
 </head>
 <body>
-<header class="top"><i class="mark" aria-hidden="true"></i><b>Federated continual learning for medical imaging</b><span id="hdrSec"></span><select id="secSel" aria-label="Choose section"></select></header>
+<header class="top"><i class="mark" aria-hidden="true"></i><b>Federated continual learning for medical imaging</b><span id="hdrSec"></span><select id="secSel" aria-label="Choose section"></select><button id="theme" type="button" aria-label="Switch to dark mode"><span aria-hidden="true">☾</span> <span class="tl">Dark</span></button></header>
 <div class="wrap">
 <nav id="rail" aria-label="Sections"></nav>
 <main>

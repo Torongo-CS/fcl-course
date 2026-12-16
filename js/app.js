@@ -79,11 +79,34 @@ function show(i, slide = 0) {
   rail.querySelectorAll('a').forEach(a => a.classList.toggle('on', +a.dataset.i === cur));
   const on = rail.querySelector('a.on'); if (on) on.scrollIntoView({ block: 'nearest' });
   sel.value = cur; hdr.textContent = '';
-  if (location.hash.slice(1) !== s.id) history.replaceState(null, '', '#' + s.id);
+  try { if (location.hash.slice(1) !== s.id) history.replaceState(null, '', '#' + s.id); } catch (e) {}
   store.set('sec', cur);
   idx = Math.max(0, Math.min(n - 1, slide));
-  requestAnimationFrame(() => { deck.scrollLeft = idx * deck.clientWidth; update(); });
+  requestAnimationFrame(() => { deck.scrollLeft = idx * deck.clientWidth; update(); markRows(); });
 }
+// Hide the arrow on any flow box that starts a new row, so arrows only join boxes side by side.
+function markRows() {
+  deck.querySelectorAll('.flow:not(.v)').forEach(f => {
+    const k = f.querySelectorAll(':scope>.box').length, w = f.clientWidth;
+    if (w) { // balance the rows: 4 boxes that fit 3 across become 2 + 2, not 3 + 1
+      const fit = Math.max(1, Math.floor((w + 30) / (150 + 30))), rows = Math.ceil(k / fit);
+      f.style.gridTemplateColumns = `repeat(${Math.ceil(k / rows)}, minmax(0, 1fr))`;
+    }
+    let top = null;
+    f.querySelectorAll(':scope>.box').forEach(b => { b.classList.toggle('rs', top !== null && b.offsetTop > top + 4); top = b.offsetTop; });
+  });
+}
+// Light / dark switch: remembers the choice, otherwise follows the system setting.
+const themeBtn = $('#theme');
+function setTheme(t, redraw) {
+  document.documentElement.dataset.theme = t;
+  const next = t === 'dark' ? 'light' : 'dark';
+  themeBtn.innerHTML = `<span aria-hidden="true">${next === 'dark' ? '☾' : '☀'}</span> <span class="tl">${next === 'dark' ? 'Dark' : 'Light'}</span>`;
+  themeBtn.setAttribute('aria-label', `Switch to ${next} mode`);
+  if (redraw) show(cur, idx); // simulations read colours when they draw, so rebuild the slides
+}
+setTheme(store.get('theme', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+themeBtn.addEventListener('click', () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; store.set('theme', t); setTheme(t, true); });
 function update() {
   idx = Math.round(deck.scrollLeft / Math.max(1, deck.clientWidth));
   cnt.textContent = `${idx + 1} / ${n}`;
@@ -108,7 +131,8 @@ document.addEventListener('keydown', e => {
   if (e.key === 'ArrowRight') { e.preventDefault(); go(idx + 1); }
   if (e.key === 'ArrowLeft') { e.preventDefault(); go(idx - 1); }
 });
-addEventListener('resize', () => { deck.scrollLeft = idx * deck.clientWidth; });
+addEventListener('resize', () => { deck.scrollLeft = idx * deck.clientWidth; markRows(); });
+if (document.fonts) document.fonts.ready.then(markRows);
 addEventListener('hashchange', () => { const i = C.findIndex(s => s.id === location.hash.slice(1)); if (i >= 0 && i !== cur) show(i, store.get('slide:' + C[i].id, 0)); });
 
 function score(root) {

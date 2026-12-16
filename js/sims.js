@@ -4,7 +4,10 @@ let uid = 0;
 const probe = document.createElement('span'); probe.style.display = 'none'; document.body.appendChild(probe);
 const cv = v => { probe.style.color = `var(${v})`; return getComputedStyle(probe).color; };
 const pal = () => ({ brand: cv('--brand'), acc: cv('--acc'), ink: cv('--ink'), mute: cv('--mute'), line: cv('--line'), bg: cv('--bg'), soft: cv('--soft'), ok: cv('--ok') });
-const CLS = ['#47378c', '#c8365f', '#1f7a72', '#d48a1e', '#4f7fd0', '#9a56b8', '#7d6a4f', '#5f8f3a'];
+const CLS_L = ['#47378c', '#c8365f', '#1f7a72', '#d48a1e', '#4f7fd0', '#9a56b8', '#7d6a4f', '#5f8f3a'];
+const CLS_D = ['#a89af0', '#ff86a6', '#5fcfc2', '#f2b553', '#86aef5', '#cf98ec', '#c4ae8c', '#9fcf6f'];
+// series colours follow the light / dark switch (read at draw time)
+const CLS = new Proxy([], { get: (_, k) => (document.documentElement.dataset.theme === 'dark' ? CLS_D : CLS_L)[k] });
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 function mk(tag, html = '', cls = '') { const e = document.createElement(tag); if (cls) e.className = cls; e.innerHTML = html; return e; }
 function row(parent) { const r = mk('div', '', 'row'); parent.appendChild(r); return r; }
