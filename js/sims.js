@@ -529,5 +529,319 @@ S.qlearn = el => {
   b1.onclick = () => { episode(); draw(); }; b100.onclick = () => { for (let i = 0; i < 100; i++) episode(); draw(); }; bz.onclick = reset; reset();
 };
 
+// ================= Section 1 additions =================
+// shared: draw a loss landscape on a grid (lower = lighter), cached per size and theme
+function heat(g, f, x0, x1, y0, y1, area) {
+  const P = pal(), ctx = g.ctx, a = area || { x: 0, y: 0, w: g.W, h: g.H }, N = 64, vals = [];
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const v = Math.log(1 + f(x0 + (i + .5) / N * (x1 - x0), y1 - (j + .5) / N * (y1 - y0))); vals.push(v); lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  const cw = a.w / N, ch = a.h / N;
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+    const t = (vals[i * N + j] - lo) / (hi - lo || 1), band = Math.floor(t * 10) % 2;
+    ctx.globalAlpha = 0.08 + 0.5 * t + band * 0.05; ctx.fillStyle = P.brand; ctx.fillRect(a.x + i * cw, a.y + j * ch, cw + .6, ch + .6);
+  }
+  ctx.globalAlpha = 1;
+  return { X: x => a.x + (x - x0) / (x1 - x0) * a.w, Y: y => a.y + (y1 - y) / (y1 - y0) * a.h };
+}
+function dot(ctx, x, y, r, fill, stroke) { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fillStyle = fill; ctx.fill(); if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1.5; ctx.stroke(); } }
+const F13 = '13px Atkinson Hyperlegible, sans-serif', F13B = '700 13px Atkinson Hyperlegible, sans-serif';
+
+// ---------- SGD on an exact loss: linear regression with mean squared error ----------
+S.sgd = el => {
+  const r0 = rng(3), D = [];
+  for (let i = 0; i < 24; i++) { const x = -2 + 4 * r0(); D.push([x, 2 * x + 1 + gauss(r0) * 0.6]); }
+  const L = (w, b, idx = D.map((_, i) => i)) => idx.reduce((s, i) => s + (w * D[i][0] + b - D[i][1]) ** 2, 0) / idx.length;
+  el.appendChild(mk('p', '<b>Left:</b> 24 patients, x = a scan feature, y = what we want to predict. The line is the model ŷ = w·x + b; the highlighted dots are the current mini-batch. <b>Right:</b> the loss L(w, b) as a landscape (darker = higher), and the path the weights take.'));
+  const g = canvasIn(el, 0.5, draw);
+  const r1 = row(el);
+  const bs = select(r1, 'batch size B', [['1', '1 (pure SGD)'], ['4', '4 (mini-batch)'], ['8', '8 (mini-batch)'], ['24', '24 (full batch = plain GD)']], '4');
+  const lr = slider(r1, 'learning rate η', 0.01, 0.5, 0.01, 0.1);
+  const r2 = row(el); const b1 = btn(r2, 'One step', true), b30 = btn(r2, 'Run 30 steps'), bz = btn(r2, 'Reset');
+  const o = out(el); let w, b, path, order, pos, rr, batch, last;
+  function reset() { w = -0.5; b = 4; path = [[w, b]]; rr = rng(11); order = []; pos = 0; batch = []; last = null; draw(); }
+  function nextBatch() {
+    const B = +bs.value; if (pos + B > order.length) { order = D.map((_, i) => i); for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rr() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; } pos = 0; }
+    const s = order.slice(pos, pos + B); pos += B; return s;
+  }
+  function step() {
+    batch = nextBatch(); const B = batch.length; let gw = 0, gb = 0;
+    batch.forEach(i => { const e = w * D[i][0] + b - D[i][1]; gw += 2 * e * D[i][0] / B; gb += 2 * e / B; });
+    last = { gw, gb, w, b, B }; w -= +lr.value * gw; b -= +lr.value * gb; path.push([w, b]); draw();
+  }
+  b1.onclick = step; bz.onclick = reset; bs.onchange = reset; lr.addEventListener('input', reset);
+  b30.onclick = () => { let k = 0; const t = () => { step(); if (++k < 30) reduce ? t() : setTimeout(t, 60); }; t(); };
+  function draw() {
+    if (!path) return; const P = pal(), ctx = g.ctx, half = g.W / 2; ctx.clearRect(0, 0, g.W, g.H);
+    // data panel
+    const mx = x => 10 + (x + 2.2) / 4.4 * (half - 20), my = y => g.H - 10 - (y + 4.5) / 11 * (g.H - 20);
+    ctx.strokeStyle = P.line; ctx.lineWidth = 1; ctx.strokeRect(4, 4, half - 8, g.H - 8);
+    D.forEach(([x, y], i) => dot(ctx, mx(x), my(y), batch.includes(i) ? 6 : 4, batch.includes(i) ? P.acc : P.mute));
+    ctx.strokeStyle = P.brand; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(mx(-2.2), my(w * -2.2 + b)); ctx.lineTo(mx(2.2), my(w * 2.2 + b)); ctx.stroke();
+    ctx.fillStyle = P.ink; ctx.font = F13; ctx.fillText(`ŷ = ${w.toFixed(2)}·x + ${b.toFixed(2)}`, 14, 22);
+    // landscape panel
+    const m = heat(g, (ww, bb) => L(ww, bb), -1, 4, -1, 5, { x: half + 4, y: 4, w: half - 8, h: g.H - 8 });
+    ctx.strokeStyle = P.acc; ctx.lineWidth = 2; ctx.beginPath(); path.forEach(([pw, pb], i) => i ? ctx.lineTo(m.X(pw), m.Y(pb)) : ctx.moveTo(m.X(pw), m.Y(pb))); ctx.stroke();
+    dot(ctx, m.X(w), m.Y(b), 6, P.acc, P.bg); ctx.fillStyle = P.ink; ctx.font = F13B; ctx.fillText('★', m.X(2) - 6, m.Y(1) + 5);
+    ctx.font = F13; ctx.fillStyle = P.ink; ctx.fillText('w →', g.W - 36, g.H - 12); ctx.fillText('b ↑', half + 10, 20);
+    const full = L(w, b);
+    o.textContent = last ? `step ${path.length - 1}, batch of ${last.B}: patients ${batch.map(i => i + 1).join(', ')}
+∂L/∂w = (2/B)·Σ (w·xᵢ + b − yᵢ)·xᵢ = ${last.gw.toFixed(3)}
+∂L/∂b = (2/B)·Σ (w·xᵢ + b − yᵢ)      = ${last.gb.toFixed(3)}
+w ← ${last.w.toFixed(3)} − ${(+lr.value).toFixed(2)}·(${last.gw.toFixed(3)}) = ${w.toFixed(3)}
+b ← ${last.b.toFixed(3)} − ${(+lr.value).toFixed(2)}·(${last.gb.toFixed(3)}) = ${b.toFixed(3)}
+loss on ALL 24 patients now: ${full.toFixed(3)}   (best possible ≈ ${L(2, 1).toFixed(2)})` :
+      `Start: w = ${w}, b = ${b}, loss on all patients = ${full.toFixed(2)}.\nPress "One step". Batch size 24 gives a smooth path; batch size 1 gives a noisy, zig-zag path.`;
+  }
+  reset(); g.fit();
+};
+
+// ---------- forward and backward pass, one stage at a time ----------
+S.backprop = el => {
+  const sg = z => 1 / (1 + Math.exp(-z));
+  el.appendChild(mk('p', '<b>A 2-2-1 network.</b> Two inputs, two hidden neurons (sigmoid), one output (sigmoid), binary cross-entropy loss. Press <b>Next</b> to walk forward (purple numbers) and then backward (pink gradients), one chain-rule step at a time.'));
+  const g = canvasIn(el, 0.64, draw);
+  const r1 = row(el);
+  const x1 = slider(r1, 'input x₁', -2, 2, 0.1, 1), x2 = slider(r1, 'input x₂', -2, 2, 0.1, 0.5);
+  const yS = select(r1, 'true label y', [['1', '1 (disease)'], ['0', '0 (healthy)']], '1');
+  const r2 = row(el); const bp = btn(r2, '← Back'), bn = btn(r2, 'Next →', true), bz = btn(r2, 'Reset weights');
+  const o = out(el);
+  let W, Bh, V, c, st = 0, n;
+  function init() { W = [[0.5, -0.3], [0.8, 0.2]]; Bh = [0.1, -0.1]; V = [0.7, -0.4]; c = 0.05; st = 0; calc(); draw(); }
+  function calc() {
+    const x = [+x1.value, +x2.value], y = +yS.value;
+    const zh = W.map((wr, h) => wr[0] * x[0] + wr[1] * x[1] + Bh[h]), ah = zh.map(sg);
+    const zo = V[0] * ah[0] + V[1] * ah[1] + c, yh = sg(zo), loss = -(y * Math.log(yh) + (1 - y) * Math.log(1 - yh));
+    const dzo = yh - y, dV = ah.map(a => dzo * a), dc = dzo, dah = V.map(v => dzo * v), dzh = dah.map((d, h) => d * ah[h] * (1 - ah[h]));
+    const dW = dzh.map(d => x.map(xi => d * xi)), dBh = dzh;
+    n = { x, y, zh, ah, zo, yh, loss, dzo, dV, dc, dah, dzh, dW, dBh };
+  }
+  const STAGES = 10;
+  function apply() { const lr = 0.5; W = W.map((r, h) => r.map((w, i) => w - lr * n.dW[h][i])); Bh = Bh.map((b, h) => b - lr * n.dBh[h]); V = V.map((v, h) => v - lr * n.dV[h]); c -= lr * n.dc; }
+  bn.onclick = () => { if (st === STAGES - 1) { apply(); calc(); st = 1; } else st++; draw(); };
+  bp.onclick = () => { st = Math.max(0, st - 1); draw(); };
+  bz.onclick = init; [x1, x2].forEach(i => i.addEventListener('input', () => { st = 0; calc(); draw(); })); yS.onchange = () => { st = 0; calc(); draw(); };
+  function draw() {
+    if (!n) return; const P = pal(), ctx = g.ctx; ctx.clearRect(0, 0, g.W, g.H);
+    const X = [g.W * 0.12, g.W * 0.45, g.W * 0.75, g.W * 0.93], Y2 = [g.H * 0.3, g.H * 0.72], Y1 = g.H * 0.51;
+    const fw = st >= 1, back = st >= 5;
+    const edge = (xa, ya, xb, yb, label, grad, showG, f = 0.42) => {
+      ctx.strokeStyle = showG ? P.acc : P.line; ctx.lineWidth = showG ? 1.5 + Math.min(5, Math.abs(grad) * 12) : 2;
+      ctx.beginPath(); ctx.moveTo(xa, ya); ctx.lineTo(xb, yb); ctx.stroke();
+      const mxp = xa + (xb - xa) * f, myp = ya + (yb - ya) * f; ctx.font = F13; ctx.fillStyle = P.mute; ctx.fillText(label, mxp - 14, myp - 6);
+      if (showG) { ctx.fillStyle = P.acc; ctx.font = F13B; ctx.fillText('∂ ' + grad.toFixed(3), mxp - 14, myp + 14); }
+    };
+    // edges input->hidden
+    for (let h = 0; h < 2; h++) for (let i = 0; i < 2; i++) edge(X[0], Y2[i], X[1], Y2[h], `w${h + 1}${i + 1}=${W[h][i].toFixed(2)}`, n.dW[h][i], st >= 8, h === i ? 0.4 : 0.74);
+    for (let h = 0; h < 2; h++) edge(X[1], Y2[h], X[2], Y1, `v${h + 1}=${V[h].toFixed(2)}`, n.dV[h], st >= 6);
+    ctx.strokeStyle = P.line; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(X[2], Y1); ctx.lineTo(X[3], Y1); ctx.stroke();
+    const node = (x, y, lab, val, show, gval, showG, hi) => {
+      dot(ctx, x, y, 24, hi ? P.brand : P.bg, P.brand);
+      ctx.fillStyle = hi ? P.bg : P.ink; ctx.font = F13B; ctx.textAlign = 'center'; ctx.fillText(lab, x, y + 5);
+      if (show) { ctx.fillStyle = P.brand; ctx.font = F13B; ctx.fillText(val, x, y - 31); }
+      if (showG) { ctx.fillStyle = P.acc; ctx.font = F13B; ctx.fillText(gval, x, y + 42); }
+      ctx.textAlign = 'left';
+    };
+    node(X[0], Y2[0], 'x₁', n.x[0].toFixed(2), true, '', false, st === 0);
+    node(X[0], Y2[1], 'x₂', n.x[1].toFixed(2), true, '', false, st === 0);
+    for (let h = 0; h < 2; h++) node(X[1], Y2[h], 'h' + (h + 1), st >= 2 ? `a=${n.ah[h].toFixed(3)}` : `z=${n.zh[h].toFixed(3)}`, st >= 1, `∂z=${n.dzh[h].toFixed(3)}`, st >= 7, st === 1 || st === 2);
+    node(X[2], Y1, 'ŷ', `ŷ=${n.yh.toFixed(3)}`, st >= 3, `∂z=${n.dzo.toFixed(3)}`, st >= 5, st === 3);
+    ctx.font = F13B; ctx.fillStyle = st >= 4 ? P.acc : P.mute; ctx.textAlign = 'center';
+    ctx.fillText(st >= 4 ? `L=${n.loss.toFixed(3)}` : 'L', X[3], Y1 - 10); ctx.fillText(`y=${n.y}`, X[3], Y1 + 22); ctx.textAlign = 'left';
+    ctx.fillStyle = P.mute; ctx.font = F13; ctx.fillText(back ? '◀ backward pass: gradients flow right to left' : fw ? 'forward pass: values flow left to right ▶' : 'inputs', 10, g.H - 10);
+    const T = [
+      `Stage 0. Inputs x = (${n.x[0]}, ${n.x[1]}), true label y = ${n.y}. Press Next.`,
+      `Stage 1, forward. Each hidden neuron adds up its weighted inputs:\n  z₁ = w₁₁·x₁ + w₁₂·x₂ + b₁ = ${W[0][0].toFixed(2)}·${n.x[0]} + ${W[0][1].toFixed(2)}·${n.x[1]} + ${Bh[0].toFixed(2)} = ${n.zh[0].toFixed(3)}\n  z₂ = ${W[1][0].toFixed(2)}·${n.x[0]} + ${W[1][1].toFixed(2)}·${n.x[1]} + ${Bh[1].toFixed(2)} = ${n.zh[1].toFixed(3)}`,
+      `Stage 2, forward. Activation a = σ(z) = 1 / (1 + e^(−z)):\n  a₁ = σ(${n.zh[0].toFixed(3)}) = ${n.ah[0].toFixed(3)}    a₂ = σ(${n.zh[1].toFixed(3)}) = ${n.ah[1].toFixed(3)}\nThese values are KEPT in memory: the backward pass needs them.`,
+      `Stage 3, forward. Output: z = v₁·a₁ + v₂·a₂ + c = ${n.zo.toFixed(3)},  ŷ = σ(z) = ${n.yh.toFixed(3)}\n(the model's probability of disease)`,
+      `Stage 4. Loss (binary cross-entropy):\n  L = −[y·log ŷ + (1 − y)·log(1 − ŷ)] = ${n.loss.toFixed(4)}`,
+      `Stage 5, backward. Start at the end. For sigmoid + cross-entropy the chain rule simplifies beautifully:\n  ∂L/∂z_out = ŷ − y = ${n.yh.toFixed(3)} − ${n.y} = ${n.dzo.toFixed(3)}`,
+      `Stage 6, backward. Output weights: ∂L/∂vₕ = ∂L/∂z_out · aₕ\n  ∂L/∂v₁ = ${n.dzo.toFixed(3)} · ${n.ah[0].toFixed(3)} = ${n.dV[0].toFixed(4)}\n  ∂L/∂v₂ = ${n.dzo.toFixed(3)} · ${n.ah[1].toFixed(3)} = ${n.dV[1].toFixed(4)}      ∂L/∂c = ${n.dc.toFixed(4)}`,
+      `Stage 7, backward. Pass the blame to each hidden neuron:\n  ∂L/∂aₕ = ∂L/∂z_out · vₕ,  then  ∂L/∂zₕ = ∂L/∂aₕ · σ'(zₕ),  with σ'(z) = a(1 − a)\n  ∂L/∂z₁ = ${n.dzo.toFixed(3)}·${V[0].toFixed(2)}·${(n.ah[0] * (1 - n.ah[0])).toFixed(3)} = ${n.dzh[0].toFixed(4)}\n  ∂L/∂z₂ = ${n.dzo.toFixed(3)}·${V[1].toFixed(2)}·${(n.ah[1] * (1 - n.ah[1])).toFixed(3)} = ${n.dzh[1].toFixed(4)}`,
+      `Stage 8, backward. First-layer weights: ∂L/∂wₕᵢ = ∂L/∂zₕ · xᵢ\n  ∂L/∂w₁₁ = ${n.dW[0][0].toFixed(4)}  ∂L/∂w₁₂ = ${n.dW[0][1].toFixed(4)}\n  ∂L/∂w₂₁ = ${n.dW[1][0].toFixed(4)}  ∂L/∂w₂₂ = ${n.dW[1][1].toFixed(4)}\nThick pink edges = big gradients = weights that will change most.`,
+      `Stage 9, update with η = 0.5: every weight moves against its gradient, θ ← θ − η·∂L/∂θ.\n  e.g. v₁: ${V[0].toFixed(3)} → ${(V[0] - 0.5 * n.dV[0]).toFixed(3)}\nPress Next to apply it and run the forward pass again: the loss will be smaller.`
+    ];
+    o.textContent = T[st];
+  }
+  init(); g.fit();
+};
+
+// ---------- random seed, shuffling and mini-batches ----------
+S.batches = el => {
+  el.appendChild(mk('p', '<b>12 chest X-rays</b> (P = pneumonia, N = normal). The DataLoader shuffles them with a random number generator, then cuts them into batches. Try the same seed twice, then a different seed.'));
+  const r1 = row(el);
+  const seed = slider(r1, 'random seed', 0, 50, 1, 42), bs = select(r1, 'batch size', [['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']], '4');
+  const sh = select(r1, 'shuffle', [['1', 'shuffle=True'], ['0', 'shuffle=False']], '1');
+  const r2 = row(el); const bn = btn(r2, 'Next epoch', true), bz = btn(r2, 'Restart with this seed');
+  const view = mk('div'); el.appendChild(view); const o = out(el);
+  const LAB = ['P', 'N', 'N', 'P', 'N', 'N', 'P', 'N', 'P', 'N', 'N', 'P'];
+  let gen, epochs;
+  const tile = i => `<span style="display:inline-grid;place-items:center;width:34px;height:40px;margin:2px;border-radius:6px;font:600 13px/1.1 'JetBrains Mono',monospace;color:#fff;background:${LAB[i] === 'P' ? 'var(--acc)' : 'var(--brand)'}">${i + 1}<small style="font-size:10px;opacity:.85">${LAB[i]}</small></span>`;
+  function restart() { gen = rng(+seed.value * 7919 + 1); epochs = []; nextEpoch(); }
+  function nextEpoch() {
+    const idx = LAB.map((_, i) => i);
+    if (sh.value === '1') for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(gen() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
+    epochs.push(idx); if (epochs.length > 3) epochs.shift(); draw();
+  }
+  function draw() {
+    const B = +bs.value, first = epochs.length;
+    view.innerHTML = `<div style="margin:8px 0"><b>Dataset on disk</b><div>${LAB.map((_, i) => tile(i)).join('')}</div></div>` + epochs.map((idx, k) => {
+      const groups = []; for (let i = 0; i < idx.length; i += B) groups.push(idx.slice(i, i + B));
+      return `<div style="margin:10px 0"><b>Epoch ${count - epochs.length + k + 1}</b> (${groups.length} batches = ${groups.length} weight updates)<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:4px">${groups.map((gr, j) =>
+        `<span style="border:2px solid ${j % 2 ? 'var(--teal)' : 'var(--line)'};border-radius:10px;padding:3px;background:var(--paper)"><small style="display:block;font-size:11px;color:var(--mute);text-align:center">batch ${j + 1}${gr.length < B ? ' (smaller)' : ''}</small>${gr.map(tile).join('')}</span>`).join('')}</div></div>`; }).join('');
+    const nb = Math.ceil(12 / B);
+    o.textContent = `seed ${seed.value}, batch size ${B}: ${nb} batches per epoch${12 % B ? ` (last one has only ${12 % B}; drop_last=True would skip it)` : ''}.
+${sh.value === '1' ? 'Each epoch draws a NEW order from the same generator, so epochs differ, but restarting with the same seed repeats exactly the same sequence of orders.' : 'shuffle=False: the same order every epoch. Fine for testing, bad for training (batches would always contain the same neighbours).'}`;
+  }
+  let count = 0; const _next = nextEpoch;
+  bn.onclick = () => { count++; _next(); };
+  bz.onclick = () => { count = 1; restart(); };
+  [seed].forEach(i => i.addEventListener('change', () => { count = 1; restart(); })); bs.onchange = draw; sh.onchange = () => { count = 1; restart(); };
+  count = 1; restart();
+};
+
+// ---------- optimizers race ----------
+S.optim = el => {
+  const SURF = {
+    valley: { name: 'long narrow valley', f: (x, y) => 0.01 * x * x + y * y, g: (x, y) => [0.02 * x, 2 * y], box: [-5, 5, -2.5, 2.5], s: [-4.5, 1.8], best: [0, 0], lr: { sgd: 0.9, mom: 0.15, rms: 0.1, adam: 0.15 } },
+    saddle: { name: 'saddle (flat start)', f: (x, y) => 0.3 * x * x - y * y + 0.25 * y ** 4 + 1, g: (x, y) => [0.6 * x, -2 * y + y ** 3], box: [-4, 4, -2.5, 2.5], s: [-3.5, 0.001], best: [0, 1.414], lr: { sgd: 0.05, mom: 0.02, rms: 0.05, adam: 0.08 } },
+    bumpy: { name: 'bumpy bowl', f: (x, y) => 0.1 * (x * x + y * y) + 0.5 * Math.sin(2 * x) * Math.sin(2 * y) + 0.5, g: (x, y) => [0.2 * x + Math.cos(2 * x) * Math.sin(2 * y), 0.2 * y + Math.sin(2 * x) * Math.cos(2 * y)], box: [-4, 4, -4, 4], s: [-3.4, 3.1], best: [0, 0], lr: { sgd: 0.3, mom: 0.05, rms: 0.1, adam: 0.15 } }
+  };
+  const OPT = [
+    { k: 'sgd', name: 'SGD', c: 0 }, { k: 'mom', name: 'Momentum', c: 1 },
+    { k: 'rms', name: 'RMSprop', c: 2 }, { k: 'adam', name: 'Adam', c: 3 }];
+  el.appendChild(mk('p', 'Four optimizers start at the same point on the same loss landscape. Each uses a learning rate that suits it on that landscape (shown below). Watch which ones crawl, zig-zag, get stuck or escape.'));
+  const g = canvasIn(el, 0.62, draw);
+  const r1 = row(el);
+  const surf = select(r1, 'landscape', Object.entries(SURF).map(([k, v]) => [k, v.name]), 'valley');
+  const mult = slider(r1, 'learning-rate multiplier', 0.25, 2, 0.05, 1, v => '×' + v.toFixed(2));
+  const noise = select(r1, 'gradients', [['0', 'exact (full batch)'], ['1', 'noisy (mini-batch)']], '0');
+  const r2 = row(el); const bgo = btn(r2, 'Run 80 steps', true), b1 = btn(r2, 'One step'), bz = btn(r2, 'Reset');
+  const o = out(el); let S0, st, t, timer;
+  function reset() { clearTimeout(timer); S0 = SURF[surf.value]; t = 0; st = OPT.map(p => ({ ...p, lr: S0.lr[p.k], x: S0.s[0], y: S0.s[1], m: [0, 0], v: [0, 0], path: [[S0.s[0], S0.s[1]]] })); draw(); }
+  const nr = rng(5);
+  function step() {
+    t++;
+    st.forEach(p => {
+      let [gx, gy] = S0.g(p.x, p.y); if (noise.value === '1') { gx += gauss(nr) * 0.3; gy += gauss(nr) * 0.3; }
+      const lr = p.lr * +mult.value, G = [gx, gy];
+      if (p.k === 'sgd') { p.x -= lr * gx; p.y -= lr * gy; }
+      if (p.k === 'mom') { p.m = p.m.map((m, i) => 0.9 * m + G[i]); p.x -= lr * p.m[0]; p.y -= lr * p.m[1]; }
+      if (p.k === 'rms') { p.v = p.v.map((v, i) => 0.9 * v + 0.1 * G[i] ** 2); p.x -= lr * gx / (Math.sqrt(p.v[0]) + 1e-8); p.y -= lr * gy / (Math.sqrt(p.v[1]) + 1e-8); }
+      if (p.k === 'adam') { p.m = p.m.map((m, i) => 0.9 * m + 0.1 * G[i]); p.v = p.v.map((v, i) => 0.999 * v + 0.001 * G[i] ** 2);
+        const mh = p.m.map(m => m / (1 - 0.9 ** t)), vh = p.v.map(v => v / (1 - 0.999 ** t)); p.x -= lr * mh[0] / (Math.sqrt(vh[0]) + 1e-8); p.y -= lr * mh[1] / (Math.sqrt(vh[1]) + 1e-8); }
+      if (!isFinite(p.x) || !isFinite(p.y) || Math.abs(p.x) > 1e3 || Math.abs(p.y) > 1e3) { p.x = NaN; }
+      p.path.push([p.x, p.y]);
+    });
+    draw();
+  }
+  bz.onclick = reset; surf.onchange = reset; mult.addEventListener('change', reset); noise.onchange = reset; b1.onclick = step;
+  bgo.onclick = () => { clearTimeout(timer); let k = 0; const tk = () => { step(); if (++k < 80) timer = reduce ? tk() : setTimeout(tk, 35); }; tk(); };
+  function draw() {
+    if (!st) return; const P = pal(), ctx = g.ctx; ctx.clearRect(0, 0, g.W, g.H); const [x0, x1, y0, y1] = S0.box;
+    const m = heat(g, S0.f, x0, x1, y0, y1);
+    ctx.font = F13B; ctx.fillStyle = P.ink; ctx.fillText('★', m.X(S0.best[0]) - 6, m.Y(S0.best[1]) + 5);
+    st.forEach(p => {
+      ctx.save(); ctx.beginPath(); ctx.rect(0, 0, g.W, g.H); ctx.clip();
+      ctx.strokeStyle = CLS[p.c]; ctx.lineWidth = 2.5; ctx.beginPath(); let started = false;
+      p.path.forEach(([x, y]) => { if (!isFinite(x)) return; started ? ctx.lineTo(m.X(x), m.Y(y)) : (ctx.moveTo(m.X(x), m.Y(y)), started = true); }); ctx.stroke();
+      if (isFinite(p.x)) dot(ctx, m.X(p.x), m.Y(p.y), 6, CLS[p.c], P.bg); ctx.restore();
+    });
+    st.forEach((p, i) => { ctx.fillStyle = CLS[p.c]; ctx.fillRect(12, 12 + i * 20, 14, 14); ctx.fillStyle = P.ink; ctx.font = F13B; ctx.fillText(p.name, 32, 24 + i * 20); });
+    o.textContent = `step ${t}\n` + st.map(p => `${p.name.padEnd(9)} lr=${(p.lr * +mult.value).toFixed(3)}  loss = ${isFinite(p.x) ? S0.f(p.x, p.y).toFixed(4) : 'diverged'}`).join('\n');
+  }
+  reset(); g.fit();
+};
+
+// ---------- which parts of the network does an input use? ----------
+S.routes = el => {
+  const H = [
+    { n: 'left line', p: [0, 3, 6] }, { n: 'middle line', p: [1, 4, 7] }, { n: 'top bar', p: [0, 1, 2] },
+    { n: 'middle bar', p: [3, 4, 5] }, { n: 'diagonal', p: [0, 4, 8] }, { n: 'corners', p: [0, 2, 6, 8] }];
+  H.forEach(h => { h.w = Array.from({ length: 9 }, (_, i) => h.p.includes(i) ? 1 : -0.6); h.b = -(h.p.length - 1.5); });
+  const PRE = { 'vertical line': [1, 4, 7], 'horizontal bar': [3, 4, 5], 'diagonal': [0, 4, 8], 'four corners': [0, 2, 6, 8], 'letter T': [0, 1, 2, 4, 7] };
+  el.appendChild(mk('p', '<b>A tiny 3 × 3 "image" goes into 6 hidden ReLU neurons</b>, each tuned to one pattern. Click pixels or pick a pattern. Grey neurons output 0 for this input, so the weights going into them get <b>zero gradient</b>: training on this image does not change them at all.'));
+  const wrap = mk('div'); wrap.style.cssText = 'display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;align-items:center'; el.appendChild(wrap);
+  const pad = mk('div'); pad.style.cssText = 'display:grid;grid-template-columns:repeat(3,44px);gap:4px'; wrap.appendChild(pad);
+  const cdiv = mk('div'); wrap.appendChild(cdiv);
+  let x = Array(9).fill(0); PRE['vertical line'].forEach(i => x[i] = 1);
+  const cells = Array.from({ length: 9 }, (_, i) => { const b = mk('button', ''); b.type = 'button'; b.setAttribute('aria-label', 'pixel ' + (i + 1)); b.style.cssText = 'width:44px;height:44px;min-height:44px;padding:0;border-radius:6px'; b.onclick = () => { x[i] = 1 - x[i]; draw(); }; pad.appendChild(b); return b; });
+  const g = canvasIn(cdiv, 0.6, draw);
+  const r1 = row(el); const pre = select(r1, 'pattern', Object.keys(PRE).map(k => [k, k]), 'vertical line');
+  pre.onchange = () => { x = Array(9).fill(0); PRE[pre.value].forEach(i => x[i] = 1); draw(); };
+  const o = out(el);
+  function draw() {
+    const P = pal(), ctx = g.ctx; ctx.clearRect(0, 0, g.W, g.H);
+    cells.forEach((b, i) => { b.style.background = x[i] ? 'var(--ink)' : 'var(--paper)'; });
+    const z = H.map(h => h.w.reduce((s, w, i) => s + w * x[i], h.b)), a = z.map(v => Math.max(0, v));
+    const IX = g.W * 0.08, HX = g.W * 0.52, OX = g.W * 0.9;
+    const iy = i => 14 + i * (g.H - 28) / 8, hy = h => 24 + h * (g.H - 48) / 5;
+    let used = 0;
+    H.forEach((h, k) => h.w.forEach((w, i) => {
+      const live = a[k] > 0 && x[i] > 0; if (live) used++;
+      ctx.strokeStyle = live ? P.acc : P.line; ctx.globalAlpha = live ? 0.9 : (a[k] > 0 ? 0.5 : 0.25); ctx.lineWidth = live ? 2.5 : 1;
+      ctx.setLineDash(a[k] > 0 ? [] : [3, 4]); ctx.beginPath(); ctx.moveTo(IX + 8, iy(i)); ctx.lineTo(HX - 16, hy(k)); ctx.stroke();
+    }));
+    ctx.setLineDash([]); ctx.globalAlpha = 1;
+    H.forEach((h, k) => { ctx.strokeStyle = a[k] > 0 ? P.brand : P.line; ctx.lineWidth = a[k] > 0 ? 2.5 : 1; ctx.beginPath(); ctx.moveTo(HX + 16, hy(k)); ctx.lineTo(OX - 14, g.H / 2); ctx.stroke(); });
+    for (let i = 0; i < 9; i++) { ctx.fillStyle = x[i] ? P.ink : P.bg; ctx.strokeStyle = P.mute; ctx.lineWidth = 1; ctx.fillRect(IX - 7, iy(i) - 7, 14, 14); ctx.strokeRect(IX - 7, iy(i) - 7, 14, 14); }
+    H.forEach((h, k) => { dot(ctx, HX, hy(k), 15, a[k] > 0 ? P.brand : P.soft, a[k] > 0 ? P.brand : P.line);
+      ctx.fillStyle = a[k] > 0 ? P.bg : P.mute; ctx.font = F13B; ctx.textAlign = 'center'; ctx.fillText(a[k].toFixed(1), HX, hy(k) + 5);
+      ctx.textAlign = 'left'; ctx.fillStyle = a[k] > 0 ? P.ink : P.mute; ctx.font = F13; ctx.fillText(h.n, HX + 22, hy(k) - 6); });
+    dot(ctx, OX, g.H / 2, 14, P.teal || P.ok, P.bg); ctx.fillStyle = P.mute; ctx.font = F13; ctx.textAlign = 'center'; ctx.fillText('output', OX, g.H / 2 + 32); ctx.textAlign = 'left';
+    const act = H.filter((_, k) => a[k] > 0).map(h => h.n);
+    o.textContent = `active hidden neurons: ${act.length ? act.join(', ') : 'none'}
+first-layer weights that get a non-zero gradient from this image: ${used} of 54  (pink lines)
+Why: ∂L/∂wₖᵢ = ∂L/∂zₖ · xᵢ, and ∂L/∂zₖ = 0 when ReLU is off (zₖ ≤ 0); it is also 0 when pixel xᵢ = 0.
+Different inputs use different neurons, so they train different weights. Shared weights are where new learning can overwrite old learning (catastrophic forgetting, section 9).`;
+  }
+  g.fit();
+};
+
+// ---------- tensor shapes playground ----------
+S.shapes = el => {
+  el.appendChild(mk('p', 'A tensor is a box of numbers with a <b>shape</b> and a <b>dtype</b>. Press the buttons to apply PyTorch operations and watch both change. The check at the bottom tells you if <code>CrossEntropyLoss</code> would accept it as the label tensor.'));
+  const START = {
+    labels: { t: [[1], [0], [1], [1]], dt: 'int32', name: 'labels y (4 of them)' },
+    logits: { t: [[0.2, 1.4], [2.0, -0.5], [-0.3, 0.9], [1.1, 1.0]], dt: 'float32', name: 'logits = model(x) for 4 images' }
+  };
+  const r1 = row(el); const which = select(r1, 'start from', [['labels', 'labels y, shape (4, 1)'], ['logits', 'logits, shape (4, 2)']], 'labels');
+  const r2 = row(el);
+  const ops = [['y.squeeze(1)', 'sq'], ['y.unsqueeze(1)', 'unsq'], ['y.long()', 'long'], ['y.float()', 'float'], ['y.softmax(1)', 'soft'], ['y.argmax(1)', 'argmax'], ['y[:, 1]', 'col1'], ['y.flatten()', 'flat']];
+  const bts = ops.map(([lab, k]) => { const b = btn(r2, `<code>${lab}</code>`); b.onclick = () => apply(k, lab); return b; });
+  const bz = btn(r2, 'Reset');
+  const view = mk('div'); view.style.cssText = 'margin:10px 0;overflow-x:auto'; el.appendChild(view); const o = out(el);
+  let T, dt, hist;
+  const shape = t => Array.isArray(t) ? [t.length].concat(t.length ? shape(t[0]) : []) : [];
+  const map = (t, f) => Array.isArray(t) ? t.map(u => map(u, f)) : f(t);
+  function reset() { const s = START[which.value]; T = JSON.parse(JSON.stringify(s.t)); dt = s.dt; hist = [s.name]; draw(''); }
+  function apply(k, lab) {
+    const sh = shape(T); let msg = '';
+    if (k === 'sq') { if (sh.length > 1 && sh[1] === 1) T = T.map(r => r[0]); else msg = `dimension 1 has size ${sh[1] ?? 'none'}, not 1, so squeeze(1) changes nothing (PyTorch does not complain).`; }
+    if (k === 'unsq') { if (sh.length <= 1) T = T.map(v => [v]); else msg = 'This playground only unsqueezes 1-D tensors.'; }
+    if (k === 'long') { T = map(T, v => Math.trunc(v)); dt = 'int64 (long)'; }
+    if (k === 'float') { T = map(T, v => +v); dt = 'float32'; }
+    if (k === 'soft') { if (sh.length === 2 && dt.startsWith('float')) T = T.map(r => { const m = Math.max(...r), e = r.map(v => Math.exp(v - m)), s = e.reduce((a, b) => a + b, 0); return e.map(v => v / s); }); else msg = 'softmax needs a 2-D float tensor (scores for each class).'; }
+    if (k === 'argmax') { if (sh.length === 2) { T = T.map(r => r.indexOf(Math.max(...r))); dt = 'int64 (long)'; } else msg = 'argmax(1) needs a 2-D tensor.'; }
+    if (k === 'col1') { if (sh.length === 2 && sh[1] > 1) T = T.map(r => r[1]); else msg = 'y[:, 1] needs at least 2 columns.'; }
+    if (k === 'flat') { T = T.flat(Infinity); }
+    hist.push(lab.replace(/^y/, '')); draw(msg);
+  }
+  bz.onclick = reset; which.onchange = reset;
+  function draw(msg) {
+    const sh = shape(T), fmt = v => /int/.test(dt) ? String(v) : (+v).toFixed(2);
+    const cell = v => `<span style="display:inline-grid;place-items:center;min-width:46px;height:34px;margin:2px;border-radius:6px;background:var(--paper);border:1.5px solid var(--brand);font:600 14px 'JetBrains Mono',monospace">${fmt(v)}</span>`;
+    const box = (inner, lab) => `<span style="display:inline-flex;align-items:center;gap:2px;border:2px solid var(--acc);border-radius:10px;padding:4px;margin:2px;flex-direction:${lab}">${inner}</span>`;
+    let html;
+    if (sh.length === 0) html = cell(T);
+    else if (sh.length === 1) html = box(T.map(cell).join(''), 'row');
+    else html = box(T.map(r => box(r.map(cell).join(''), 'row')).join(''), 'column');
+    view.innerHTML = `<div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap">${html}<div style="font:15px/1.7 'JetBrains Mono',monospace">shape = (${sh.join(', ')}${sh.length === 1 ? ',' : ''})<br>dtype = ${dt}<br>dims  = ${sh.length}</div></div>`;
+    const okShape = sh.length === 1, okType = /int64|uint8/.test(dt);
+    o.textContent = `y${hist.slice(1).join('')}\n${msg ? 'note: ' + msg + '\n' : ''}As the target of CrossEntropyLoss: ${okShape && okType ? '✓ accepted: one class index per image, shape (N,), dtype long.' :
+      '✗ not as class indices. ' + (!okShape ? `It needs shape (N,), not (${sh.join(', ')}): PyTorch says "0D or 1D target tensor expected". ` : '') + (!okType ? `It needs dtype long (int64) or uint8, not ${dt}: PyTorch says "expected target dtype to be Long or Byte".` : '')}`;
+  }
+  reset();
+};
+
 window.SIMS = S;
 }

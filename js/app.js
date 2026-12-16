@@ -14,21 +14,45 @@ function dedent(s) {
   const ind = Math.min(...lines.filter(l => l.trim()).map(l => l.match(/^ */)[0].length));
   return lines.map(l => l.slice(ind)).join('\n');
 }
-const codeBox = c => `<div class="code"><button class="copy" type="button">Copy</button><pre><code class="language-python">${esc(c)}</code></pre></div>`;
+const codeBox = (c, before = '', after = '') => `<div class="code"><button class="copy" type="button">Copy</button>${
+  before ? `<pre class="ctx" title="From an earlier step"><code class="nohighlight">${esc(before)}</code></pre>` : ''}<pre><code class="language-python">${esc(c)}</code></pre>${
+  after ? `<pre class="ctx"><code class="nohighlight">${esc(after)}</code></pre>` : ''}</div>`;
+const indentOf = l => l.match(/^ */)[0].length;
+const isCode = l => l.trim() && !l.trim().startsWith('#');
 // A line "#@ Title :: explanation" inside <py> starts a numbered step. Blocks without markers stay one box.
+// Each step shows its own lines; the loop / function / class lines it sits inside are shown greyed above it,
+// so every step reads as correctly indented Python.
 function stepped(c) {
-  const lines = c.split('\n'), steps = []; let pre = [];
-  for (const l of lines) {
+  const clean = [], steps = []; let pre = null;
+  for (const l of c.split('\n')) {
     const m = l.match(/^\s*#@\s*(.*?)\s*(?:::\s*(.*))?$/);
-    if (m) steps.push({ t: m[1], d: m[2] || '', code: [] });
-    else (steps.length ? steps[steps.length - 1].code : pre).push(l);
+    if (m) { steps.push({ t: m[1], d: m[2] || '', a: clean.length }); continue; }
+    if (!steps.length && pre === null && l.trim()) pre = clean.length;
+    clean.push(l);
   }
-  const trim = a => a.join('\n').replace(/^\s*\n/, '').replace(/\s+$/, '');
-  const full = trim(lines.filter(l => !/^\s*#@/.test(l)));
-  if (trim(pre)) steps.unshift({ t: 'Setup', d: '', code: pre });
+  if (pre !== null && (!steps.length || steps[0].a > pre)) steps.unshift({ t: 'Setup', d: '', a: 0 });
+  steps.forEach((s, i) => { s.b = i + 1 < steps.length ? steps[i + 1].a : clean.length; });
+  const trimEnd = a => { while (a.length && !a[a.length - 1].trim()) a.pop(); while (a.length && !a[0].trim()) a.shift(); return a; };
+  const full = trimEnd(clean.slice()).join('\n');
   return `<div class="steps"><p class="steps-head">Read this code in ${steps.length} steps</p><ol class="stp">${steps.map((s, i) => {
-    const k = trim(s.code) && dedent(trim(s.code)); // nesting is shown in the whole-program view
-    return `<li><div class="sh"><span class="sn">${i + 1}</span><b>${s.t}</b></div>${s.d ? `<p>${s.d}</p>` : ''}${k ? codeBox(k) : ''}</li>`; }).join('')}</ol>
+    const own = trimEnd(clean.slice(s.a, s.b)); let box = '';
+    if (own.length) {
+      // enclosing headers of the step's first line; an else / elif / except header brings its if / try part along
+      const anc = []; let ind = indentOf(own.find(isCode) || '');
+      for (let j = s.a - 1; j >= 0 && ind > 0; j--) {
+        const l = clean[j]; if (!isCode(l) || indentOf(l) >= ind) continue;
+        ind = indentOf(l); let k = j;
+        if (/^\s*(else|elif|except|finally)\b/.test(l)) {
+          const want = /^\s*(except|finally)\b/.test(l) ? /^\s*try\s*:/ : /^\s*if\b/;
+          while (k > 0 && !(indentOf(clean[k]) === ind && want.test(clean[k]))) k--;
+        }
+        anc.unshift(...clean.slice(k, j + 1)); j = k;
+      }
+      const last = own.filter(isCode).pop() || '', opens = /:\s*(#.*)?$/.test(last);
+      const after = opens ? ' '.repeat(indentOf(last) + 4) + '...  # continues in the next step' : '';
+      box = codeBox(anc.length ? own.join('\n') : dedent(own.join('\n')), anc.join('\n'), after);
+    }
+    return `<li><div class="sh"><span class="sn">${i + 1}</span><b>${s.t}</b></div>${s.d ? `<p>${s.d}</p>` : ''}${box}</li>`; }).join('')}</ol>
   <details class="whole"><summary>See the whole program in one piece</summary>${codeBox(full)}</details></div>`;
 }
 function prep(h) {
@@ -75,7 +99,7 @@ function show(i, slide = 0) {
     if (f) { try { f(el); } catch (e) { el.textContent = 'This simulation could not start: ' + e.message; } }
   });
   if (window.renderMathInElement) renderMathInElement(deck, { delimiters: [{ left: '\\[', right: '\\]', display: true }, { left: '\\(', right: '\\)', display: false }], throwOnError: false });
-  if (window.hljs) deck.querySelectorAll('pre code').forEach(el => hljs.highlightElement(el));
+  if (window.hljs) deck.querySelectorAll('pre code:not(.nohighlight)').forEach(el => hljs.highlightElement(el));
   rail.querySelectorAll('a').forEach(a => a.classList.toggle('on', +a.dataset.i === cur));
   const on = rail.querySelector('a.on'); if (on) on.scrollIntoView({ block: 'nearest' });
   sel.value = cur; hdr.textContent = '';
@@ -144,7 +168,7 @@ deck.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   const slide = b.closest('.slide');
   if (b.classList.contains('copy')) {
-    const code = b.parentElement.querySelector('code').innerText;
+    const code = [...b.parentElement.querySelectorAll('code')].map(c => c.innerText.replace(/^\s*\.\.\.  # continues in the next step$/m, '')).join('\n').trimEnd();
     try { navigator.clipboard.writeText(code).then(() => { b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 1400); }, () => { b.textContent = 'Select and copy'; }); } catch (err) { b.textContent = 'Select and copy'; }
     return;
   }

@@ -91,12 +91,16 @@ th{background:var(--tint);font-weight:700;color:var(--ink)}
 pre{margin:0;background:#1f1b2c;color:#ece8f4;padding:16px 18px;border-radius:12px;font:14.5px/1.6 "JetBrains Mono",ui-monospace,Consolas,monospace;overflow-x:auto;tab-size:4}
 code{font-family:"JetBrains Mono",ui-monospace,Consolas,monospace;font-size:.88em}
 p code,li code,td code{background:var(--tint);padding:1px 6px;border-radius:5px;overflow-wrap:anywhere}
+td code{white-space:nowrap;overflow-wrap:normal}
 .copy{position:absolute;top:8px;right:8px;min-height:34px;padding:4px 10px;font-size:13px;background:#2c2740;color:#ece8f4;border-color:#4a4466}
 .hljs-keyword,.hljs-meta .hljs-keyword{color:#c3b5ff}.hljs-string{color:#ffc0d0}.hljs-comment{color:#948fa6;font-style:italic}
 .hljs-number,.hljs-literal{color:#ffb27a}.hljs-built_in{color:#8fe0d4}.hljs-title{color:#ffe6a0}.hljs-meta{color:#8fe0d4}
 ol.steps{padding-left:1.4em}ol.steps li{margin:.5em 0}ol.steps li::marker{color:var(--acc);font-weight:700}
 pre code,li pre code{background:none;padding:0;border-radius:0;font-size:1em}
 .code pre{padding-right:78px}
+.code pre.ctx{color:#8d87a3;font-style:italic}
+.code pre:has(+pre){border-bottom-left-radius:0;border-bottom-right-radius:0;padding-bottom:0}
+.code pre+pre{border-top-left-radius:0;border-top-right-radius:0;padding-top:2px}
 div.steps{margin:16px 0}
 .steps-head{font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--acc);margin:0 0 8px}
 ol.stp{list-style:none;padding:0;margin:0;counter-reset:none}
